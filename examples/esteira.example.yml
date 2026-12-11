@@ -1,0 +1,160 @@
+# Exemplo genérico de esteira única: detecta o que mudou, roda só os módulos afetados e manda um aviso só.
+# Segredos (nomes): CLOUDFLARE_API_TOKEN, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TF_VAR_senha_estado,
+#   SSH_HOST, SSH_USER, SSH_KEY, SSH_KNOWN_HOSTS, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET,
+#   DISCORD_WEBHOOK_DEVOPS e DISCORD_WEBHOOK_WATCH (valores: <DISCORD_WEBHOOK_URL>).
+name: Esteira
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      modulos:
+        type: choice
+        options: [todos, borda, stack]
+        default: todos
+      permitir_destruicao:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  mudancas:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      borda: ${{ steps.decidir.outputs.borda }}
+      stack: ${{ steps.decidir.outputs.stack }}
+      docs: ${{ steps.decidir.outputs.docs }}
+      implantar: ${{ steps.decidir.outputs.implantar }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push'
+      - id: filtro
+        if: github.event_name != 'workflow_dispatch'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            esteira: [".github/workflows/esteira.yml"]
+            borda:   ["opentofu/**"]
+            stack:   ["docker-compose.yml", "compose/**", "services/**", "scripts/stack.sh"]
+            docs:    ["docs/**", "**/*.md"]
+      - id: decidir
+        env:
+          EVENTO: ${{ github.event_name }}
+          MODULOS: ${{ inputs.modulos }}
+          ESTEIRA: ${{ steps.filtro.outputs.esteira }}
+          BORDA: ${{ steps.filtro.outputs.borda }}
+          STACK: ${{ steps.filtro.outputs.stack }}
+          DOCS: ${{ steps.filtro.outputs.docs }}
+        run: |
+          if [ "$EVENTO" = workflow_dispatch ]; then
+            for m in borda stack; do
+              { [ "$MODULOS" = todos ] || [ "$MODULOS" = "$m" ]; } && v=true || v=false
+              echo "$m=$v"
+            done >> "$GITHUB_OUTPUT"
+            { echo "docs=false"; echo "implantar=true"; } >> "$GITHUB_OUTPUT"
+          else
+            # Mudança na própria esteira valida tudo, mas não implanta nada.
+            for m in borda stack docs; do
+              var=${m^^}
+              { [ "${!var}" = true ] || [ "$ESTEIRA" = true ]; } && v=true || v=false
+              echo "$m=$v"
+            done >> "$GITHUB_OUTPUT"
+            { [ "$EVENTO" = push ] && [ "$ESTEIRA" != true ]; } && i=true || i=false
+            echo "implantar=$i" >> "$GITHUB_OUTPUT"
+          fi
+
+  borda-validar:
+    needs: mudancas
+    if: needs.mudancas.outputs.borda == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+      - run: |
+          tofu -chdir=opentofu fmt -check -recursive
+          tofu -chdir=opentofu init -backend=false
+          tofu -chdir=opentofu validate
+
+  borda-apply:
+    needs: [mudancas, borda-validar]
+    if: needs.mudancas.outputs.borda == 'true' && needs.mudancas.outputs.implantar == 'true'
+    runs-on: ubuntu-latest
+    concurrency: { group: opentofu, cancel-in-progress: false }
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      TF_VAR_senha_estado: ${{ secrets.TF_VAR_senha_estado }}
+    defaults:
+      run:
+        working-directory: opentofu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: opentofu/setup-opentofu@v1
+      - run: tofu init && tofu plan -out=tfplan
+      - name: Trava contra destruição
+        env:
+          PERMITIR: ${{ github.event_name == 'workflow_dispatch' && inputs.permitir_destruicao }}
+        run: |
+          tofu show -json tfplan > plano.json
+          if jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length > 0' plano.json >/dev/null \
+             && [ "$PERMITIR" != true ]; then
+            echo "o plano apaga ou recria recursos; rode manualmente com permitir_destruicao" >&2
+            exit 1
+          fi
+      - run: tofu apply tfplan
+
+  stack-validar:
+    needs: mudancas
+    if: needs.mudancas.outputs.stack == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          AMBIENTE: producao   # nome do ambiente no scripts/stack.sh
+        run: |
+          for f in $(git ls-files '*.env.example'); do cp "$f" "${f%.example}"; done
+          for s in $(bash scripts/stack.sh "$AMBIENTE" --stacks); do
+            bash scripts/stack.sh "$AMBIENTE" "$s" config --quiet
+          done
+
+  stack-deploy:
+    needs: [mudancas, stack-validar, borda-apply]
+    # Espera o apply da borda quando ele roda; não segue se ele falhar.
+    if: >-
+      !cancelled()
+      && needs.mudancas.outputs.stack == 'true'
+      && needs.mudancas.outputs.implantar == 'true'
+      && needs.stack-validar.result == 'success'
+      && (needs.borda-apply.result == 'success' || needs.borda-apply.result == 'skipped')
+    runs-on: ubuntu-latest
+    concurrency: { group: deploy, cancel-in-progress: false }
+    steps:
+      - run: echo "SSH pelo Cloudflare Access até ssh-vm.seudominio.com e docker compose up -d"
+
+  docs-validar:
+    needs: mudancas
+    if: needs.mudancas.outputs.docs == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: echo "checagem de links, âncoras e SVG"
+
+  notificar:
+    needs: [mudancas, borda-validar, borda-apply, stack-validar, stack-deploy, docs-validar]
+    if: always()
+    permissions:
+      contents: read
+      actions: read   # deixa o aviso mostrar a etapa e o trecho do log de quem falhou
+    uses: <ORG>/workflows/.github/workflows/notificar-discord.yml@main
+    with:
+      jobs: ${{ toJSON(needs) }}
+    secrets: inherit

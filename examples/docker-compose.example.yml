@@ -1,0 +1,63 @@
+# Exemplo genérico: túnel da Cloudflare na frente de uma aplicação, sem nenhuma porta publicada no host.
+# O ingress (hostname -> contêiner:porta) fica na Cloudflare, declarado em OpenTofu, não aqui.
+#   app.seudominio.com -> http://app:<PORTA_INTERNA>
+# Segredos no .env da raiz (fora do git): CLOUDFLARE_TUNNEL_TOKEN=<TOKEN_DO_TUNEL>
+
+name: homelab
+
+services:
+  cloudflare-tunnel:
+    image: cloudflare/cloudflared:<VERSAO>        # tag fixada, nunca latest
+    container_name: cloudflare-tunnel
+    restart: always
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${CLOUDFLARE_TUNNEL_TOKEN:?defina CLOUDFLARE_TUNNEL_TOKEN no .env}
+    networks:
+      - proxy-network
+    deploy:
+      resources:
+        limits:
+          memory: 64m
+
+  app:
+    image: ghcr.io/<ORG>/<APP>:<VERSAO>
+    container_name: app
+    restart: always
+    # Sem "ports:": só o túnel alcança o contêiner, pela rede interna.
+    expose:
+      - "<PORTA_INTERNA>"
+    env_file:
+      - path: ./services/app/.env                 # gravado pela CI a partir de secrets
+        required: true
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:<PORTA_INTERNA>/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - proxy-network
+    deploy:
+      resources:
+        limits:
+          memory: 320m
+
+  postgres:
+    image: postgres:<VERSAO_MAJOR>
+    container_name: postgres
+    restart: always
+    env_file:
+      - path: ./services/postgres/.env
+        required: true
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Banco só na rede interna; para acesso da LAN, publicar em <INTERNAL_IP>:<PORTA> e nunca em 0.0.0.0.
+    networks:
+      - proxy-network
+
+volumes:
+  postgres_data:
+
+networks:
+  proxy-network:
+    external: true   # criada uma vez por máquina: docker network create proxy-network
