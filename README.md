@@ -64,14 +64,14 @@ seguranca-borda-e-rede.md          túnel, Zero Trust, WAF, contingência na bor
 cicd-automacao.md                  esteira única, OpenTofu com estado no R2, deploy na VM e avisos no Discord
 decisoes-arquitetura.md            ADRs das principais escolhas
 examples/docker-compose.example.yml  stack com túnel e rede interna, sem porta publicada
-examples/esteira.example.yml       esteira com módulos por caminho, trava contra destruição e aviso único
+examples/ci.example.yml            esteira com módulos por caminho, trava contra destruição e aviso único
 ```
 
 ## 4. Exemplos
 
 - [`examples/docker-compose.example.yml`](examples/docker-compose.example.yml): o túnel na frente de uma aplicação
   e de um banco, sem `ports:`, com tag fixada, limite de memória e `.env` obrigatório.
-- [`examples/esteira.example.yml`](examples/esteira.example.yml): detecção de mudanças com `dorny/paths-filter`,
+- [`examples/ci.example.yml`](examples/ci.example.yml): detecção de mudanças com `dorny/paths-filter`,
   validação e apply do OpenTofu com trava contra destruição, deploy que espera a borda e um aviso só no fim.
 
 Os exemplos usam placeholders (`<VERSAO>`, `<PORTA_INTERNA>`, `<ORG>`) e não rodam sem preenchê-los.

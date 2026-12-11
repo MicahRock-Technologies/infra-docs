@@ -2,33 +2,33 @@
 
 ## Esteira única
 
-Um workflow só (`esteira.yml`) roda em `pull_request`, em `push` no ramo principal e em execução manual. O primeiro
+Um workflow só (`ci.yml`) roda em `pull_request`, em `push` no ramo principal e em execução manual. O primeiro
 job descobre o que mudou e liga **só** os módulos afetados.
 
 ```mermaid
 flowchart TD
-  ev([PR, push ou manual]) --> m[mudancas<br/>paths-filter]
-  m -->|borda| bv[borda-validar]
-  m -->|borda e PR| bp[borda-plan]
-  m -->|worker| wv[worker-validar]
-  m -->|stack| sv[stack-validar]
-  m -->|docs| dv[docs-validar]
-  m -->|ferramentas| fv[ferramentas-validar]
-  bv -->|push| ba[borda-apply]
+  ev([PR, push ou manual]) --> m[changes<br/>paths-filter]
+  m -->|edge| bv[edge-validate]
+  m -->|edge e PR| bp[edge-plan]
+  m -->|worker| wv[worker-validate]
+  m -->|stack| sv[stack-validate]
+  m -->|docs| dv[docs-validate]
+  m -->|tooling| fv[tooling-validate]
+  bv -->|push| ba[edge-apply]
   wv -->|push| wd[worker-deploy]
   sv -->|push| sd[stack-deploy]
   ba -.espera.-> wd
   ba -.espera.-> sd
-  bp & ba & wd & sd & dv & fv --> n[notificar<br/>um aviso só]
+  bp & ba & wd & sd & dv & fv --> n[notify<br/>um aviso só]
 ```
 
 | Módulo | Caminhos (exemplo) | Valida | Implanta (push) |
 | --- | --- | --- | --- |
-| `borda` | `opentofu/**` | `tofu fmt -check`, `tofu validate`; `plan` no PR | `tofu apply` com trava contra destruição |
+| `edge` | `opentofu/**` | `tofu fmt -check`, `tofu validate`; `plan` no PR | `tofu apply` com trava contra destruição |
 | `worker` | `services/<worker>/**`, `package*.json` | `wrangler deploy --dry-run` | `wrangler deploy` |
 | `stack` | `docker-compose.yml`, `compose/**`, `services/**`, `scripts/stack.sh` | `docker compose config` de cada ambiente e stack | deploy na VM por SSH |
 | `docs` | `docs/**`, `**/*.md` | links, âncoras e SVG | — |
-| `ferramentas` | `package*.json`, scripts de tooling | `npm ci` e checagens | — |
+| `tooling` | `package*.json`, scripts de tooling | `npm ci` e checagens | — |
 
 Regras que evitam surpresa:
 
@@ -49,7 +49,7 @@ Regras que evitam surpresa:
 - Valores que não são segredo (IDs de conta e zona, nomes dos túneis, nome do bucket) ficam num `*.auto.tfvars`
   versionado. Credenciais e a senha do estado vêm de secrets.
 - **Trava contra destruição:** antes do `apply`, um script lê o plano em JSON. Se alguma mudança contém `delete`
-  (apagar ou recriar), o job para, e só segue por execução manual com `permitir_destruicao`.
+  (apagar ou recriar), o job para, e só segue por execução manual com `allow_destroy`.
 
 ```bash
 tofu plan -out=tfplan
@@ -99,7 +99,7 @@ Para reduzir ruído:
 ```text
 Esteira — falhou
 repo · main @ abc1234 · PR #12: ajusta rota
-✅ mudancas   ✅ worker-validar
+✅ changes   ✅ worker-validate
 ❌ worker-deploy · etapa `Publicar o worker`
    No access to the specified service.
    [log do job](<LINK_DO_JOB>)

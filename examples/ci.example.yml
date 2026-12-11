@@ -11,11 +11,11 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      modulos:
+      modules:
         type: choice
-        options: [todos, borda, stack]
-        default: todos
-      permitir_destruicao:
+        options: [all, edge, stack]
+        default: all
+      allow_destroy:
         type: boolean
         default: false
 
@@ -23,57 +23,57 @@ permissions:
   contents: read
 
 jobs:
-  mudancas:
+  changes:
     runs-on: ubuntu-latest
     permissions:
       contents: read
       pull-requests: read
     outputs:
-      borda: ${{ steps.decidir.outputs.borda }}
-      stack: ${{ steps.decidir.outputs.stack }}
-      docs: ${{ steps.decidir.outputs.docs }}
-      implantar: ${{ steps.decidir.outputs.implantar }}
+      edge: ${{ steps.decide.outputs.edge }}
+      stack: ${{ steps.decide.outputs.stack }}
+      docs: ${{ steps.decide.outputs.docs }}
+      deploy: ${{ steps.decide.outputs.deploy }}
     steps:
       - uses: actions/checkout@v4
         if: github.event_name == 'push'
-      - id: filtro
+      - id: filter
         if: github.event_name != 'workflow_dispatch'
         uses: dorny/paths-filter@v3
         with:
           filters: |
-            esteira: [".github/workflows/esteira.yml"]
-            borda:   ["opentofu/**"]
-            stack:   ["docker-compose.yml", "compose/**", "services/**", "scripts/stack.sh"]
-            docs:    ["docs/**", "**/*.md"]
-      - id: decidir
+            pipeline: [".github/workflows/ci.yml"]
+            edge:     ["opentofu/**"]
+            stack:    ["docker-compose.yml", "compose/**", "services/**", "scripts/stack.sh"]
+            docs:     ["docs/**", "**/*.md"]
+      - id: decide
         env:
-          EVENTO: ${{ github.event_name }}
-          MODULOS: ${{ inputs.modulos }}
-          ESTEIRA: ${{ steps.filtro.outputs.esteira }}
-          BORDA: ${{ steps.filtro.outputs.borda }}
-          STACK: ${{ steps.filtro.outputs.stack }}
-          DOCS: ${{ steps.filtro.outputs.docs }}
+          EVENT: ${{ github.event_name }}
+          MODULES: ${{ inputs.modules }}
+          PIPELINE: ${{ steps.filter.outputs.pipeline }}
+          EDGE: ${{ steps.filter.outputs.edge }}
+          STACK: ${{ steps.filter.outputs.stack }}
+          DOCS: ${{ steps.filter.outputs.docs }}
         run: |
-          if [ "$EVENTO" = workflow_dispatch ]; then
-            for m in borda stack; do
-              { [ "$MODULOS" = todos ] || [ "$MODULOS" = "$m" ]; } && v=true || v=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            for m in edge stack; do
+              { [ "$MODULES" = all ] || [ "$MODULES" = "$m" ]; } && v=true || v=false
               echo "$m=$v"
             done >> "$GITHUB_OUTPUT"
-            { echo "docs=false"; echo "implantar=true"; } >> "$GITHUB_OUTPUT"
+            { echo "docs=false"; echo "deploy=true"; } >> "$GITHUB_OUTPUT"
           else
             # Mudança na própria esteira valida tudo, mas não implanta nada.
-            for m in borda stack docs; do
+            for m in edge stack docs; do
               var=${m^^}
-              { [ "${!var}" = true ] || [ "$ESTEIRA" = true ]; } && v=true || v=false
+              { [ "${!var}" = true ] || [ "$PIPELINE" = true ]; } && v=true || v=false
               echo "$m=$v"
             done >> "$GITHUB_OUTPUT"
-            { [ "$EVENTO" = push ] && [ "$ESTEIRA" != true ]; } && i=true || i=false
-            echo "implantar=$i" >> "$GITHUB_OUTPUT"
+            { [ "$EVENT" = push ] && [ "$PIPELINE" != true ]; } && d=true || d=false
+            echo "deploy=$d" >> "$GITHUB_OUTPUT"
           fi
 
-  borda-validar:
-    needs: mudancas
-    if: needs.mudancas.outputs.borda == 'true'
+  edge-validate:
+    needs: changes
+    if: needs.changes.outputs.edge == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -83,9 +83,9 @@ jobs:
           tofu -chdir=opentofu init -backend=false
           tofu -chdir=opentofu validate
 
-  borda-apply:
-    needs: [mudancas, borda-validar]
-    if: needs.mudancas.outputs.borda == 'true' && needs.mudancas.outputs.implantar == 'true'
+  edge-apply:
+    needs: [changes, edge-validate]
+    if: needs.changes.outputs.edge == 'true' && needs.changes.outputs.deploy == 'true'
     runs-on: ubuntu-latest
     concurrency: { group: opentofu, cancel-in-progress: false }
     env:
@@ -102,54 +102,54 @@ jobs:
       - run: tofu init && tofu plan -out=tfplan
       - name: Trava contra destruição
         env:
-          PERMITIR: ${{ github.event_name == 'workflow_dispatch' && inputs.permitir_destruicao }}
+          ALLOW_DESTROY: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_destroy }}
         run: |
-          tofu show -json tfplan > plano.json
-          if jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length > 0' plano.json >/dev/null \
-             && [ "$PERMITIR" != true ]; then
-            echo "o plano apaga ou recria recursos; rode manualmente com permitir_destruicao" >&2
+          tofu show -json tfplan > plan.json
+          if jq -e '[.resource_changes[]? | select(.change.actions | index("delete"))] | length > 0' plan.json >/dev/null \
+             && [ "$ALLOW_DESTROY" != true ]; then
+            echo "o plano apaga ou recria recursos; rode manualmente com allow_destroy" >&2
             exit 1
           fi
       - run: tofu apply tfplan
 
-  stack-validar:
-    needs: mudancas
-    if: needs.mudancas.outputs.stack == 'true'
+  stack-validate:
+    needs: changes
+    if: needs.changes.outputs.stack == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - env:
-          AMBIENTE: producao   # nome do ambiente no scripts/stack.sh
+          ENVIRONMENT: production   # nome do ambiente no scripts/stack.sh
         run: |
           for f in $(git ls-files '*.env.example'); do cp "$f" "${f%.example}"; done
-          for s in $(bash scripts/stack.sh "$AMBIENTE" --stacks); do
-            bash scripts/stack.sh "$AMBIENTE" "$s" config --quiet
+          for s in $(bash scripts/stack.sh "$ENVIRONMENT" --stacks); do
+            bash scripts/stack.sh "$ENVIRONMENT" "$s" config --quiet
           done
 
   stack-deploy:
-    needs: [mudancas, stack-validar, borda-apply]
+    needs: [changes, stack-validate, edge-apply]
     # Espera o apply da borda quando ele roda; não segue se ele falhar.
     if: >-
       !cancelled()
-      && needs.mudancas.outputs.stack == 'true'
-      && needs.mudancas.outputs.implantar == 'true'
-      && needs.stack-validar.result == 'success'
-      && (needs.borda-apply.result == 'success' || needs.borda-apply.result == 'skipped')
+      && needs.changes.outputs.stack == 'true'
+      && needs.changes.outputs.deploy == 'true'
+      && needs.stack-validate.result == 'success'
+      && (needs.edge-apply.result == 'success' || needs.edge-apply.result == 'skipped')
     runs-on: ubuntu-latest
     concurrency: { group: deploy, cancel-in-progress: false }
     steps:
       - run: echo "SSH pelo Cloudflare Access até ssh-vm.seudominio.com e docker compose up -d"
 
-  docs-validar:
-    needs: mudancas
-    if: needs.mudancas.outputs.docs == 'true'
+  docs-validate:
+    needs: changes
+    if: needs.changes.outputs.docs == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: echo "checagem de links, âncoras e SVG"
 
-  notificar:
-    needs: [mudancas, borda-validar, borda-apply, stack-validar, stack-deploy, docs-validar]
+  notify:
+    needs: [changes, edge-validate, edge-apply, stack-validate, stack-deploy, docs-validate]
     if: always()
     permissions:
       contents: read

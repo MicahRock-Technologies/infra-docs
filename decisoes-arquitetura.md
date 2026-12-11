@@ -57,7 +57,7 @@ deploys seguem uma ordem (borda antes de Worker e VM), e mudança na própria es
 
 **Consequências.**
 - Menos execuções, nenhum deploy desnecessário, um ponto só para manter.
-- Os nomes dos checks mudam (`stack-validar`, `borda-plan`...), o que importa se houver proteção de branch exigindo
+- Os nomes dos checks mudam (`stack-validate`, `edge-plan`...), o que importa se houver proteção de branch exigindo
   checks.
 - A execução manual escolhe o módulo, o que permite republicar algo sem mudança de código.
 
