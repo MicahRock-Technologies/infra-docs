@@ -54,7 +54,7 @@ Regras que evitam surpresa:
 ```bash
 tofu plan -out=tfplan
 tofu show -json tfplan > plano.json
-bash scripts/opentofu/trava-destruicao.sh plano.json   # falha se houver delete sem permissão
+bash scripts/opentofu/destroy-guard.sh plano.json   # falha se houver delete sem permissão
 tofu apply tfplan
 ```
 
