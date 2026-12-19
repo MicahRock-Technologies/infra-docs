@@ -41,7 +41,7 @@ As setas para os túneis são lógicas: quem abre a conexão é o `cloudflared` 
 
 ```text
 app.seudominio.com    -> http://app:<PORTA_INTERNA>        (túnel da VM)
-cloud.seudominio.com  -> http://nextcloud:<PORTA_INTERNA>  (túnel da casa)
+cloud.seudominio.com  -> http://<HOST_INTERNO>:<PORTA_INTERNA> (túnel da casa)
 ssh-vm.seudominio.com -> ssh://<HOST_INTERNO>:22           (túnel da VM, atrás do Access)
 ```
 

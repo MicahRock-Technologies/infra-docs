@@ -1,6 +1,6 @@
 # Exemplo genérico de esteira única: detecta o que mudou, roda só os módulos afetados e manda um aviso só.
-# Segredos (nomes): CLOUDFLARE_API_TOKEN, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TF_VAR_senha_estado,
-#   SSH_HOST, SSH_USER, SSH_KEY, SSH_KNOWN_HOSTS, CF_ACCESS_CLIENT_ID, CF_ACCESS_CLIENT_SECRET,
+# Segredos (nomes): CLOUDFLARE_API_TOKEN, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, TOFU_STATE_PASSPHRASE,
+#   SSH_HOST, SSH_USER, SSH_KEY, SSH_KNOWN_HOSTS, ACCESS_DEPLOY_CLIENT_ID, ACCESS_DEPLOY_CLIENT_SECRET,
 #   DISCORD_WEBHOOK_DEVOPS e DISCORD_WEBHOOK_WATCH (valores: <DISCORD_WEBHOOK_URL>).
 name: Esteira
 
@@ -92,7 +92,7 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-      TF_VAR_senha_estado: ${{ secrets.TF_VAR_senha_estado }}
+      TF_VAR_senha_estado: ${{ secrets.TOFU_STATE_PASSPHRASE }}
     defaults:
       run:
         working-directory: opentofu
